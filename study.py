@@ -20,8 +20,22 @@ def write(file, header, rows):
         out.writerow(header.split())
         out.writerows(rows)
 
+def count_value(value, name, minimum=0):
+    """Accept Python and NumPy integer scalars, excluding booleans and durations."""
+    if isinstance(value, np.generic):
+        if value.dtype.kind not in "iu":
+            raise ValueError(f"{name} must be an integer >= {minimum}")
+        value = int(value)
+    if isinstance(value, bool) or not isinstance(value, int) or value < minimum:
+        raise ValueError(f"{name} must be an integer >= {minimum}")
+    return value
+
+
 def tree_counts(leaves, tests, depth):
     """Count syntactic trees, including redundant choices. This is an upper bound."""
+    leaves = count_value(leaves, "leaves", 1)
+    tests = count_value(tests, "tests")
+    depth = count_value(depth, "depth")
     counts = [leaves]
     for _ in range(depth):
         counts.append(leaves + tests * counts[-1] ** 2)
@@ -30,15 +44,21 @@ def tree_counts(leaves, tests, depth):
 
 def joint_interval(value, n, max_count, delta=0.05):
     """Simultaneous two-sided bound over the largest nested tree class."""
+    n = count_value(n, "n", 1)
+    max_count = count_value(max_count, "max_count", 1)
+    if not 0 < delta < 1 or not 0 <= value <= 1:
+        raise ValueError("Expected 0 < delta < 1 and empirical gain in [0, 1]")
     radius = np.sqrt(2 * np.log(2 * max_count / delta) / n)
     return max(0, value - radius), min(1, value + radius)
 
 
 def best(scores, tests, depth):
     """Maximize sum of row contributions. Return score and a reusable tree."""
-    if depth < 0 or not isinstance(depth, (int, np.integer)):
-        raise ValueError("depth must be a nonnegative integer")
-    if scores.ndim != 2 or not all(scores.shape) or not np.isfinite(scores).all():
+    depth = count_value(depth, "depth")
+    scores = np.asarray(scores)
+    tests = np.asarray(tests)
+    if (scores.ndim != 2 or not all(scores.shape)
+            or scores.dtype.kind not in "iuf" or not np.isfinite(scores).all()):
         raise ValueError("scores must be a nonempty finite matrix")
     if tests.ndim != 2 or len(tests) != len(scores) or tests.dtype != np.bool_:
         raise ValueError("tests must be a Boolean matrix with one row per example")

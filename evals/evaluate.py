@@ -7,7 +7,7 @@ from scipy.special import xlogy
 import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
-from study import best, gain, write
+from study import best, count_value, gain, write
 
 TAU, DELTA, REPS = .03, .05, 5000
 SIZES = (32, 128, 512, 2048, 8192, 65536)
@@ -66,7 +66,8 @@ def synthetic():
 
 def kl_upper(p,n):
     """Invert the bounded-mean lower-tail Chernoff inequality."""
-    if not 0 <= p <= 1 or n <= 0:
+    n = count_value(n, "n", 1)
+    if not 0 <= p <= 1:
         raise ValueError("Expected a loss in [0, 1] and a positive sample size")
     l,h=p,1.
     for _ in range(60):
@@ -108,9 +109,12 @@ def real_rows(directory):
         cap = float(row["separate_risk_cap"])
         mean = cap - np.sqrt(np.log(1 / DELTA) / (2 * n))
         value = float(row["empirical"])
+        original = float(row["upper"])
+        test_gain = float(row["test_gain"])
+        if not (0 <= value <= original <= 1 and -1 <= test_gain <= 1):
+            raise ValueError(f"Invalid residual gains or upper bound for {key}")
         fixed = min(1., value + np.sqrt(2 * np.log(1 / DELTA) / n))
-        rows.append([*key, value, float(row["upper"]), fixed, cap,
-                     kl_upper(mean, n), float(row["test_gain"])])
+        rows.append([*key, value, original, fixed, cap, kl_upper(mean, n), test_gain])
     return rows
 
 
