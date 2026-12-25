@@ -2,7 +2,7 @@
 
 A guided research project in learning theory | Working notes, December 2026
 
-Start with a question from final semester report - *Boosting: New age methodologies* by Khwab Kalra, Lisa Liu and Garvin Huang. When learning stalls on one part of a population, how much of the remaining error can we still remove? The original question motivates this independent, AI-assisted exploration. The constructions here combine existing ideas. 
+Start with a question from the final-semester report - *Boosting: New age methodologies* by Khwab Kalra, Lisa Liu and Garvin Huang. When learning stalls on one part of a population, how much of the remaining error can we still remove? The original question motivates this independent, AI-assisted exploration. The constructions here combine existing ideas.
 
 ## 1. Do the smallest experiment by hand
 
@@ -76,13 +76,13 @@ Ask whether x is positive. On yes use 0.5+0.4z, on no use 0.5−0.4z. These two 
 
 ### A general result you can defend at a whiteboard
 
-Take d≥2 independent uniform signs, η=1/2 + a times their product, 0<a≤1/2. Allow single-coordinate tests, leaves predicting 1/2 or 1/2 ± b times one coordinate, with 0<b≤1/2. Start at 1/2. Then
+Take d≥2 mutually independent, uniformly distributed signs, η=1/2 + a times their product, 0<a≤1/2. Allow single-coordinate tests, leaves predicting 1/2 or 1/2 ± b times one coordinate, with 0<b≤1/2. Start at 1/2. Then
 
 $$
 C_k=\begin{cases}0 & k<d-1,\\ \max(0,2ab-b^2)& k\ge d-1.\end{cases}
 $$
 
-**Proof.** On a nonempty leaf at depth less than d−1, at least two signs remain unqueried. Even after observing the leaf predictor’s one sign, at least one independent fair sign remains. Its average is zero. The conditional mean remains 1/2, so no leaf improves. At depth d−1 query the first d−1 signs. Use their product to choose the sign of the last coefficient. The squared deviation from η drops from a² to (a−b)². Keeping the baseline gives zero if this difference is negative. No deeper tree beats the closest available value at any input. This proves both directions. The code tests the matched case through d=5. Try b=0.4, a=0.2 to see the tie.
+**Proof.** A path of length less than d−1 fixes at most d−2 coordinates. Conditional on reaching that leaf, the unqueried signs remain independent and fair because each test reads a single coordinate. Even after observing the one coordinate a leaf predictor may use, at least one independent fair sign remains. The conditional expectation of the product is therefore zero, so the conditional mean of Y is 1/2. No leaf improves on the baseline. Correlated features need not have this property. At depth d−1 query the first d−1 signs. Use their product to choose the sign of the last coefficient. The squared deviation from η drops from a² to (a−b)². Keeping the baseline gives zero if this difference is negative. No deeper tree beats the closest available value at any input. This proves both directions. The code tests the matched case through d=5. Try b=0.4, a=0.2 to see the tie.
 
 ## 6. Compute the optimum without listing every tree
 
@@ -135,7 +135,15 @@ $$
 
 Apply the union bound to every fixed tree, then take maxima as before. The audit-selected tree is included. A separate test set evaluates its realized performance. study.py uses the maximum count for all depths. residual.py allocates δ/3 to each depth to obtain tighter shallow bounds. With H=4 and S=3 the counts are 4, 52, 8116. The guarantees are per task and split. Reusing observations across random splits creates dependent summaries. They do not support 20 independent replications of a population claim.
 
-**Why the audit can fail.** At depth two, even an empirical maximum of zero requires at least ceil(2 log(6×8116/0.05)/0.03²) observations, about 30,650, for the residual rule to certify at 0.03. We have 142 or 449. The method is guaranteed to abstain on the negative side at this threshold. Enlarging the candidate menu can worsen statistical precision.
+**What the sample size guarantees.** At depth two, `residual.py` allocates 0.05/3 to this depth. Because keeping the baseline is allowed, the empirical maximum is nonnegative. Even at zero empirical gain, the upper bound can reach 0.03 or less only if
+
+$$
+n \ge \left\lceil 2\log(6\cdot 8116/0.05)/0.03^2 \right\rceil = 30{,}643.
+$$
+
+This is a necessary sample size for this rule, not a promise of certification. With 142 audit rows on WDBC and 449 on Parity, the penalties are approximately 0.4407 and 0.2478. Neither permits a negative certificate at 0.03. A positive decision remains possible if the lower bound exceeds 0.03.
+
+**What happened in the experiment.** In [the residual audits](results/residual.csv), all 40 depth-two intervals (20 splits per task) had lower bound zero and upper bound above 0.03. All were inconclusive. The sample-size calculation alone rules out only the negative decision. Enlarging the candidate menu can further increase the penalty.
 
 An alternative upper bound follows from C≤R(f). The baseline loss lies in [0,1], so its audit mean plus sqrt(log(1/δ)/(2n)) gives a one-sided upper bound. The separate_risk_cap column reports this standalone comparison. To take the minimum of two bounds at 95% confidence, allocate error across both before calculating them. Do not take the minimum of two nominal 95% limits and assume 95% joint coverage.
 
@@ -143,7 +151,9 @@ An alternative upper bound follows from C≤R(f). The baseline loss lies in [0,1
 
 A positive bias bounty exhibits one improving replacement on a group. A depth-zero negative audit controls every replacement in a frozen menu. Multicalibration motivates checking groups defined by prediction values. Our real-data tests threshold fitted probabilities at 0.5. These experiments do not implement the full multicalibration algorithm.
 
-For outcome indistinguishability, imagine keeping inputs fixed but drawing fake labels from Bernoulli(f). Under fake outcomes the expected gain test for h is −E[(h−f)²]. If its true gain is positive, the two expectations differ. A nonpositive gain alone does not force equality. For example take f=0.5, h=1, η=0.4. The real gain is −0.35 and the fake gain is −0.25. Both reject switching to h, yet the difference is detectable. This is a limitation of the one-sided certificate.
+**One-sided improvement and loss indistinguishability.** Keep the input distribution fixed and compare real labels with simulated labels drawn from Bernoulli(f(X)). For the test that subtracts the squared loss of h from that of f, the simulated expected gain is $-E[(h-f)^2]$. A positive real gain therefore separates the two expectations. A negative certificate bounds the real gain from above. Indistinguishability for this test requires the absolute difference between the two expectations to be small.
+
+For example, take f=0.5, h=1 and η=0.4. The real gain is −0.35 and the simulated gain is −0.25. Neither favors switching to h, yet the expectations differ by 0.10. Even an exact zero ceiling for the menu containing f and h does not imply indistinguishability for this test at a tolerance below 0.10.
 
 Online forecasting raises a separate question. A small best weighted correlation on an observed sequence is a statement about a transcript. A population upper bound here assumes a sampling model. Transferring the proof to adaptive outcomes would require new assumptions or a different concentration argument.
 
