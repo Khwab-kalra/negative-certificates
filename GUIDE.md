@@ -2,7 +2,7 @@
 
 A guided research project in learning theory | Working notes, December 2026
 
-Start with a question from §7, question 2 of *Boosting: New age methodologies* by Khwab Kalra, Lisa Liu and Garvin Huang. When learning stalls on one part of a population, how much of the remaining error can we still remove? The original question motivates this independent, AI-assisted exploration. The constructions here combine existing ideas. Priority has not been established.
+Start with a question from final semester report - *Boosting: New age methodologies* by Khwab Kalra, Lisa Liu and Garvin Huang. When learning stalls on one part of a population, how much of the remaining error can we still remove? The original question motivates this independent, AI-assisted exploration. The constructions here combine existing ideas. 
 
 ## 1. Do the smallest experiment by hand
 
