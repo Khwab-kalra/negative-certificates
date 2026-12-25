@@ -14,7 +14,7 @@ SIZES = (32, 128, 512, 2048, 8192, 65536)
 # a indexes the conditional probability .5+a*x*z. C1=max(0,.8*a-.16).
 SIGNALS = (0., .18, .20, .2125, .235, .2375, .24, .25, .40)
 OUT = Path(__file__).resolve().parent / 'results'
-OUT.mkdir(exist_ok=True)
+
 
 def max_stump(scores):
     """Batch form of study.best at depth one for four equally weighted cells."""
@@ -30,7 +30,7 @@ def synthetic():
     for a in SIGNALS:
         eta=.5+a*x*z
         truth=max(0.,round(.8*a-.16,10))
-        assert np.isclose(best(gain(eta,H)/4,H[:,[1,3]]>.5,1)[0],truth)
+        np.testing.assert_allclose(best(gain(eta,H)/4,H[:,[1,3]]>.5,1)[0], truth, atol=1e-12)
         for n in SIZES:
             p=rng.binomial(n,eta,size=(REPS,4))/n
             scores=(H-.5)*(2*p[:,:,None]-H-.5)
@@ -61,10 +61,13 @@ def synthetic():
     axes[-1].legend(frameon=False,fontsize=8)
     fig.suptitle('Stopping at 0.03 is wrong in the right panel only')
     fig.savefig(OUT/'stress.png',dpi=160)
+    plt.close(fig)
     return out
 
 def kl_upper(p,n):
     """Invert the bounded-mean lower-tail Chernoff inequality."""
+    if not 0 <= p <= 1 or n <= 0:
+        raise ValueError("Expected a loss in [0, 1] and a positive sample size")
     l,h=p,1.
     for _ in range(60):
         q=(l+h)/2
@@ -77,19 +80,42 @@ def kl_upper(p,n):
             l=q
     return h
 
-def real():
-    rows=[]
-    with open(OUT.parent.parent / 'results' / 'residual.csv') as f:
-        for r in csv.DictReader(f):
-            if int(r['depth'])!=2:
+def depth_two(path):
+    """Join by task and split, never by file position."""
+    selected = {}
+    with path.open(encoding="utf-8", newline="") as source:
+        for row in csv.DictReader(source):
+            if int(row["depth"]) != 2:
                 continue
-            n={'Parity':449,'WDBC':142}[r['task']]
-            cap=float(r['separate_risk_cap'])
-            mean=cap-np.sqrt(np.log(20)/(2*n))
-            v=float(r['empirical'])
-            fixed=v+np.sqrt(2*np.log(20)/n)
-            rows.append([r['task'],r['seed'],v,float(r['upper']),fixed,cap,kl_upper(mean,n),float(r['test_gain'])])
-    assert len(rows)==40
+            key = row["task"], int(row["seed"])
+            if key in selected:
+                raise ValueError(f"Duplicate depth-two audit {key} in {path}")
+            selected[key] = row
+    return selected
+
+
+def real_rows(directory):
+    audits = depth_two(directory / "audits.csv")
+    residuals = depth_two(directory / "residual.csv")
+    expected = set(product(("WDBC", "Parity"), range(20)))
+    if audits.keys() != expected or residuals.keys() != expected:
+        raise ValueError("Expected matching WDBC and Parity audits for seeds 0 through 19")
+    rows = []
+    for key, row in residuals.items():
+        n = int(audits[key]["n"])
+        if n <= 0:
+            raise ValueError(f"Invalid audit size for {key}")
+        cap = float(row["separate_risk_cap"])
+        mean = cap - np.sqrt(np.log(1 / DELTA) / (2 * n))
+        value = float(row["empirical"])
+        fixed = min(1., value + np.sqrt(2 * np.log(1 / DELTA) / n))
+        rows.append([*key, value, float(row["upper"]), fixed, cap,
+                     kl_upper(mean, n), float(row["test_gain"])])
+    return rows
+
+
+def real():
+    rows = real_rows(OUT.parent.parent / "results")
     write(OUT/'referee_real.csv','task seed point original fixed_depth risk_hoeffding risk_kl selected_test_gain',rows)
     for task in ['WDBC','Parity']:
         d=np.array([r[2:] for r in rows if r[0]==task])
@@ -106,7 +132,7 @@ def counterexamples():
     for alpha in [0,.25,.45,.5,.75,1]:
         g=f+alpha*(t-f)
         rows.append([alpha,np.mean((f-eta)**2-(g-eta)**2)])
-    assert np.isclose(rows[2][1],.0324) and rows[-1][1]<0
+    np.testing.assert_allclose([rows[2][1], rows[-1][1]], [.0324, -.016])
     write(OUT/'line_search.csv','step population_gain',rows)
     # A greedy learner that requires strict improvements cannot start on 3-way parity.
     X=np.array(list(product([-1,1],repeat=3)))
@@ -116,10 +142,6 @@ def counterexamples():
     np.testing.assert_allclose(values,[0,0,.16],atol=1e-12)
     print('Parity gains',values)
 
-if __name__=='__main__':
-    counterexamples()
-    real()
-    synthetic()
 
 def mixture():
     """Compare the wrong and right targets on fresh audits.
@@ -149,5 +171,13 @@ def mixture():
                              (u+1e-12<a*a).mean(),((u<=TAU)&(a*a>TAU)).mean()])
     write(OUT/'mixtures.csv','a per_cell_each_split total_labels method convex_truth mean_upper stop_rate undercoverage false_stop_rate',rows)
 
-if __name__=='__main__':
+def main():
+    OUT.mkdir(parents=True, exist_ok=True)
+    counterexamples()
+    real()
+    synthetic()
     mixture()
+
+
+if __name__ == "__main__":
+    main()

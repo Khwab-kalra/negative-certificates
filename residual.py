@@ -1,5 +1,13 @@
 """Audit remaining potential from a fixed trained reference."""
-from study import *
+import numpy as np
+from sklearn.datasets import load_breast_cancer, load_digits
+from sklearn.ensemble import GradientBoostingClassifier
+from sklearn.linear_model import LogisticRegression
+from sklearn.pipeline import make_pipeline
+from sklearn.preprocessing import StandardScaler
+from sklearn.tree import DecisionTreeClassifier
+
+from study import best, gain, predict, tree_counts, write
 from threadpoolctl import threadpool_limits
 
 def run():
@@ -15,7 +23,7 @@ def run():
             P=np.column_stack([m.fit(X[tr],y[tr]).predict_proba(X)[:,1] for m in models])
             tests=P>.5
             H=np.column_stack([P,np.full(len(y),y[tr].mean())])
-            for k,N in enumerate([4,52,8116]):
+            for k,N in enumerate(tree_counts(H.shape[1], tests.shape[1], 2)):
                 v,tree=best(gain(y[a],H[a])/len(a),tests[a],k)
                 e=np.sqrt(2*np.log(2*N*3/.05)/len(a))
                 pred=predict(tree,H,tests)

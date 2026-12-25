@@ -20,8 +20,29 @@ def write(file, header, rows):
         out.writerow(header.split())
         out.writerows(rows)
 
+def tree_counts(leaves, tests, depth):
+    """Count syntactic trees, including redundant choices. This is an upper bound."""
+    counts = [leaves]
+    for _ in range(depth):
+        counts.append(leaves + tests * counts[-1] ** 2)
+    return counts
+
+
+def joint_interval(value, n, max_count, delta=0.05):
+    """Simultaneous two-sided bound over the largest nested tree class."""
+    radius = np.sqrt(2 * np.log(2 * max_count / delta) / n)
+    return max(0, value - radius), min(1, value + radius)
+
+
 def best(scores, tests, depth):
     """Maximize sum of row contributions. Return score and a reusable tree."""
+    if depth < 0 or not isinstance(depth, (int, np.integer)):
+        raise ValueError("depth must be a nonnegative integer")
+    if scores.ndim != 2 or not all(scores.shape) or not np.isfinite(scores).all():
+        raise ValueError("scores must be a nonempty finite matrix")
+    if tests.ndim != 2 or len(tests) != len(scores) or tests.dtype != np.bool_:
+        raise ValueError("tests must be a Boolean matrix with one row per example")
+
     def visit(ids,k):
         values=scores[ids].sum(axis=0)
         h=int(values.argmax())
@@ -92,22 +113,18 @@ def run():
             H=np.column_stack([base,*P])
             tests=np.column_stack([p>.5 for p in P])
             candidates=dict(zip(['constant','stump','logistic','boosting'],H.T))
-            N=H.shape[1]
-            for k in range(3):
-                if k:
-                    N=H.shape[1]+tests.shape[1]*N*N
+            counts = tree_counts(H.shape[1], tests.shape[1], 2)
+            for k, N in enumerate(counts):
                 val,tree=best(gain(y[audit],H[audit])/len(audit),tests[audit],k)
                 pred=predict(tree,H,tests)
                 candidates['repair'+str(k)]=pred
                 # Use a shared maximum-depth count for joint inference below.
                 intervals.append([name,seed,k,len(audit),N,val,
-                                  np.mean((base[test]-y[test])**2-(pred[test]-y[test])**2),str(tree)])
+                                  np.mean((base[test]-y[test])**2-(pred[test]-y[test])**2),str(tree),
+                                  *joint_interval(val, len(audit), counts[-1])])
             for label,p in candidates.items():
                 scores.append([name,seed,label,np.mean((p[test]-y[test])**2),
                                np.mean((p[test]>=.5)==y[test])])
-    for row in intervals:
-        e=np.sqrt(2*np.log(2*N/.05)/row[3])
-        row.extend([max(0,row[5]-e),min(1,row[5]+e)])
     write('results/audits.csv','task seed depth n count empirical test_gain tree lower upper',intervals)
     write('results/scores.csv','task seed model brier accuracy',scores)
     out=[]
@@ -125,6 +142,7 @@ def run():
         ax.invert_yaxis()
         ax.set(title=task,xlabel='Test Brier score (lower is better)',xlim=(0,.29))
     fig.savefig('results/comparison.png',dpi=160)
+    plt.close(fig)
 
 if __name__=='__main__':
     with threadpool_limits(limits=1):
